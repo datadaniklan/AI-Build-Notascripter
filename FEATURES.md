@@ -1,4 +1,4 @@
-# Release 0.3.6 capabilities
+# Release 0.3.7 capabilities
 
 ## Interface and workflow
 
@@ -9,7 +9,7 @@
 | Chat | Ordinary conversation, separate chats, saved history, reusable prior prompts, draft preservation when a request is not accepted. |
 | Progress | Elapsed thinking time, selected model, build phase and measured ETA when enough progress exists. |
 | Errors | Expandable selectable details, redacted copying, manual connection check without model inference. |
-| Admin | Small Name / masked Access key / Connect & save / Forget section, plus an authenticated Shared activity player browser. Select a player, inspect reported choices, and page through usage or shared content. |
+| Admin | In Players, the connected owner can select a player, grant extra AI messages, or join their available Roblox server. Shared activity shows reported sharing choices, usage and shared content. |
 | Models | GPT-6.2 Sol public model; authenticated owner account-compatible model catalog, including GPT-6.3 Astra. Model-specific reasoning values and saved preferences. |
 | Local storage | Verified two-slot journal for settings, chats, memory and blueprints; separate remembered owner credential; preserved recovery evidence on failures. |
 | Automatic server memory | Restores and updates chats and memory using the reported Roblox UserId, including on another PC. No separate login or manual sync buttons. ID-keyed history is shared with anyone using that ID. |

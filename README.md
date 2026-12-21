@@ -1,6 +1,6 @@
 # AI Build by Notascripter
 
-Version **0.3.6** is a chat and building workspace for your own Build A Boat For Treasure plot. The interface uses warm ivory, graphite, and orange, with a compact Admin card and separate model controls.
+Version **0.3.7** is a chat and building workspace for your own Build A Boat For Treasure plot.
 
 ## Start
 
@@ -40,7 +40,9 @@ After successful authentication, the name and owner token are remembered locally
 
 The authenticated owner's **Models** page lists compatible models available to the server's API account, including **GPT-6.3 Astra** and **GPT-6.2 Sol** when available. Model and reasoning selections are saved. An unavailable selection produces an error without silently changing models. Existing saved model choices are retained.
 
-After connecting, open **Shared activity** to browse players who have reported sharing. Select a player to see their reported sharing choices, timestamps, usage and build results, or choose **AI conversations** / **Public chat** for enabled shared content. Refresh and Load more request bounded pages. Missing or expired data is shown as unavailable, and a reported sharing setting is not proof the player is currently online.
+Open **Admin → Players** and select a player. Enter a whole number from **1 to 100** under **Extra messages**, then click **Give messages**. You can do this while the player is offline. Click **Join server** to join a player who has recently reported a server you can enter. Use **Refresh** to update the list.
+
+Open **Shared activity** to browse players who have reported sharing. Select a player to see their reported sharing choices, timestamps, usage and build results, or choose **AI conversations** / **Public chat** for enabled shared content. Refresh and Load more request bounded pages. Missing or expired data is shown as unavailable, and a reported sharing setting is not proof the player is currently online.
 
 ## Sharing
 
