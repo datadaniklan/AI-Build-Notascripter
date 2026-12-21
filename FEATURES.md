@@ -1,4 +1,4 @@
-# Release 0.3.4 capabilities
+# Release 0.3.5 capabilities
 
 ## Interface and workflow
 
@@ -30,7 +30,7 @@ Stop and uncertain-result handling preserve already completed work. Accepted inf
 
 ## Relay and analytics
 
-The Node relay keeps provider credentials server-side, validates plans, persists request receipts and quotas, bounds output and timeouts, redacts provider errors, and distinguishes invalid credentials, unavailable models, rate limits, billing failures, incomplete output and service failures. Public calls have 10 accepted requests per 48-hour window plus network/daily safeguards. Authenticated owner calls bypass public allowances but retain concurrency, output, timeout and provider billing limits.
+The relay can process 15 players’ AI requests at the same time, with one active request per player. The Node relay keeps provider credentials server-side, validates plans, persists request receipts and quotas, bounds output and timeouts, redacts provider errors, and distinguishes invalid credentials, unavailable models, rate limits, billing failures, incomplete output and service failures. Public calls have 10 accepted requests per 48-hour window plus network/daily safeguards. Authenticated owner calls bypass public allowances but retain concurrency, output, timeout and provider billing limits.
 
 Analytics has three separately controlled categories: usage/errors/build results, shared AI conversation content, and shared public General chat. Collection begins after the startup choice. Owner-only reads provide bounded history and summaries. Category opt-out requests deletion. Data is client-reported and may be incomplete or spoofed; it is not an authoritative player-monitoring system.
 

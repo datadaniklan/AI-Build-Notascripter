@@ -1,6 +1,6 @@
 # AI Build by Notascripter
 
-Version **0.3.4** is a chat and building workspace for your own Build A Boat For Treasure plot. The interface uses warm ivory, graphite, and orange, with a compact Admin card and separate model controls.
+Version **0.3.5** is a chat and building workspace for your own Build A Boat For Treasure plot. The interface uses warm ivory, graphite, and orange, with a compact Admin card and separate model controls.
 
 ## Start
 
@@ -21,6 +21,8 @@ The public model is **GPT-6.2 Sol**. Ordinary chat works without a build plot. F
 Drafts remain in the composer when a request is rejected before acceptance. Use **Use prompt** on a prior user message to edit and send it again. The progress display shows elapsed time and the selected model. Expand status details to read an error, copy redacted details, or **Check connection** without spending an AI request.
 
 Chats, project memory, blueprint library, preview, supported building operations, Stop, local persistence, and model controls remain available. Stop prevents further work; a game request already sent can finish, and completed parts remain. Uncertain actions are never silently replayed.
+
+The relay can process 15 players’ AI requests at the same time, with one active request per player. For longer requests, the client checks the status of the original request and retrieves its reply when ready. Each prompt is submitted once.
 
 ## Automatic memory
 

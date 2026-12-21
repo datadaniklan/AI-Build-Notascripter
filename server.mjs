@@ -6,8 +6,10 @@ import crypto from 'node:crypto';
 import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-const WINDOW = 48 * 60 * 60, LIMIT = 10;
-const RELAY_VERSION = '0.3.4';
+const WINDOW = 48 * 60 * 60, LIMIT = 10, NETWORK_LIMIT = 15, MAX_CONCURRENT_REQUESTS = 15;
+const RELAY_VERSION = '0.3.5';
+const ASYNC_REQUEST_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const RESULT_TTL = 600, MAX_RESULTS = 200, MAX_RESULT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MODEL = 'gpt-6.2-sol';
 const PUBLIC_MODELS = new Set([DEFAULT_MODEL,'gpt-5.5']);
 const OWNER_PLAYER_ID='8093680942', MODEL_CACHE_SECONDS=300, MODEL_FAILURE_SECONDS=30;
@@ -218,9 +220,10 @@ function validState(value) {
   if (!record(value) || value.version!==1 || !/^[a-f0-9]{64}$/.test(value.salt)
       || !record(value.buckets) || !record(value.requests) || !natural(value.day) || !natural(value.count)) return false;
   return Object.entries(value.buckets).every(([id,b]) => /^[pi]:[a-f0-9]{64}$/.test(id)
-    && record(b) && natural(b.used) && b.used<=LIMIT && natural(b.resetAt))
+    && record(b) && natural(b.used) && b.used<=(id.startsWith('i:') ? NETWORK_LIMIT : LIMIT) && natural(b.resetAt))
     && Object.entries(value.requests).every(([id,r]) => /^[a-f0-9]{64}$/.test(id)
       && record(r) && natural(r.at) && ['accepted','completed','failed'].includes(r.status)
+      && (r.asyncMode === undefined || ['owner','public'].includes(r.asyncMode))
       && /^[a-f0-9]{64}$/.test(r.payloadHash));
 }
 function validAdminState(value) {
@@ -355,6 +358,39 @@ export function createForgeServer(options={}) {
   pruneAnalytics(now());persist();
   let active=0;
   const pendingPlayers=new Set(), cache=new Map();
+  const pendingResults = new Set(), recentResults = new Map();
+  let resultBytes = 0;
+  function forgetResult(id) {
+    const row = recentResults.get(id);
+    if (row) { resultBytes -= row.bytes; recentResults.delete(id); }
+  }
+  function pruneResults(t) {
+    for (const [id, row] of recentResults) if (row.until <= t) forgetResult(id);
+  }
+  function rememberResult(id, status, body) {
+    const bytes = Buffer.byteLength(JSON.stringify(body));
+    if (bytes > MAX_RESULT_BYTES) return;
+    const t = now();
+    pruneResults(t);
+    while (recentResults.size >= MAX_RESULTS || resultBytes + bytes > MAX_RESULT_BYTES) {
+      forgetResult(recentResults.keys().next().value);
+    }
+    recentResults.set(id, {status, body, bytes, until: t + RESULT_TTL});
+    resultBytes += bytes;
+  }
+  function sendResult(req, res, player, ip, requestId, t) {
+    const id = hash(player + ':' + requestId);
+    const receipt = state.requests[id];
+    if (!receipt?.asyncMode) throw problem(404, 'No matching chat request was found.');
+    const owner = receipt.asyncMode === 'owner';
+    if (owner || req.headers.authorization !== undefined) authenticateOwner(req, player);
+    const allowance = quota(player, ip, t, owner);
+    if (pendingResults.has(id)) return respond(res, 202, {requestStatus:'pending', requestId, quota:allowance});
+    pruneResults(t);
+    const result = recentResults.get(id);
+    if (!result) throw problem(410, 'This chat was accepted. Its reply is no longer available.');
+    return respond(res, result.status, {...result.body, quota:allowance});
+  }
   const analyticsCooldowns=new Map();
   // The live public-chat snapshot is ephemeral; explicitly shared messages also
   // enter bounded 30-day history. Identities/contents remain client-reported.
@@ -373,8 +409,10 @@ export function createForgeServer(options={}) {
       resetAt:null,windowSeconds:null,scope:'authenticated owner',relayVersion:RELAY_VERSION,adminEnabled:true};
     const a=bucket('p:'+hash(player),t),b=bucket('i:'+hash(ip),t);
     const bonus=state.credits[player] || 0;
-    return {remaining:Math.max(0,Math.min(LIMIT-a.used,LIMIT-b.used))+bonus,bonusRemaining:bonus,used:Math.max(a.used,b.used),limit:LIMIT,
-      resetAt:a.used>b.used?a.resetAt:b.used>a.used?b.resetAt:Math.max(a.resetAt,b.resetAt),windowSeconds:WINDOW,scope:'player-id and shared network guard',relayVersion:RELAY_VERSION,adminEnabled:!!adminToken};
+    const personalRemaining = LIMIT - a.used, networkRemaining = NETWORK_LIMIT - b.used;
+    const available = Math.min(personalRemaining, networkRemaining);
+    return {remaining:available+bonus,bonusRemaining:bonus,used:LIMIT-available,limit:LIMIT,
+      resetAt:personalRemaining<networkRemaining?a.resetAt:networkRemaining<personalRemaining?b.resetAt:Math.max(a.resetAt,b.resetAt),windowSeconds:WINDOW,scope:'player-id and shared network guard',relayVersion:RELAY_VERSION,adminEnabled:!!adminToken};
   }
   function authenticateAdmin(req) {
     const supplied=String(req.headers.authorization||'').match(/^Bearer ([^\s]+)$/i)?.[1]||'';
@@ -471,9 +509,9 @@ export function createForgeServer(options={}) {
   const server=http.createServer(async(req,res)=>{
     try {
       const url=new URL(req.url,'http://local');
-      if(req.method==='GET' && url.pathname==='/health')return respond(res,200,{ok:true,name:'ForgeAI',model:DEFAULT_MODEL,premium:false,limit:LIMIT,windowSeconds:WINDOW,relayVersion:RELAY_VERSION,adminEnabled:!!adminToken});
+      if(req.method==='GET' && url.pathname==='/health')return respond(res,200,{ok:true,name:'ForgeAI',model:DEFAULT_MODEL,premium:false,maxConcurrentRequests:MAX_CONCURRENT_REQUESTS,limit:LIMIT,windowSeconds:WINDOW,relayVersion:RELAY_VERSION,adminEnabled:!!adminToken});
       if(req.headers.origin)throw problem(403,'Browser-origin API requests are not supported.');
-      if(req.method!=='POST' || !['/v1/chat','/v1/quota','/v1/presence','/v1/admin/users','/v1/admin/grant','/v1/admin/models','/v1/review/share','/v1/review/clear','/v1/admin/review','/v1/server-chat/share','/v1/admin/server-chat','/v1/analytics/share','/v1/analytics/preferences','/v1/admin/analytics','/v1/admin/analytics/users','/v1/memory/read','/v1/memory/write','/v1/memory/clear'].includes(url.pathname))throw problem(404,'Not found.');
+      if(req.method!=='POST' || !['/v1/chat','/v1/chat/result','/v1/quota','/v1/presence','/v1/admin/users','/v1/admin/grant','/v1/admin/models','/v1/review/share','/v1/review/clear','/v1/admin/review','/v1/server-chat/share','/v1/admin/server-chat','/v1/analytics/share','/v1/analytics/preferences','/v1/admin/analytics','/v1/admin/analytics/users','/v1/memory/read','/v1/memory/write','/v1/memory/clear'].includes(url.pathname))throw problem(404,'Not found.');
       if(url.pathname.startsWith('/v1/admin/'))authenticateAdmin(req);
       if(!String(req.headers['content-type']||'').startsWith('application/json'))throw problem(415,'Use application/json.');
       const data=await body(req,url.pathname==='/v1/memory/write'?5*1024*1024:256*1024);
@@ -488,7 +526,7 @@ export function createForgeServer(options={}) {
           return {playerId:p.playerId,username:p.username,placeId:p.placeId,jobId:p.jobId,lastSeen:p.lastSeen,firstSeen:p.firstSeen,
             reviewSharedAt:state.reviews[p.playerId]?.updatedAt||null,
             serverChatSharedAt:serverChats.get(p.playerId)?.chat.updatedAt||null,
-            requests:p.requests,remaining:Math.max(0,Math.min(LIMIT-personal.used,LIMIT-network.used))+(state.credits[p.playerId]||0),
+            requests:p.requests,remaining:Math.max(0,Math.min(LIMIT-personal.used,NETWORK_LIMIT-network.used))+(state.credits[p.playerId]||0),
             bonusRemaining:state.credits[p.playerId]||0,online:t>=p.lastSeen&&t-p.lastSeen<=150,identityVerified:false};
         }).sort((a,b)=>b.lastSeen-a.lastSeen);
         return respond(res,200,{players:players.slice(0,1000),total:players.length,identityVerified:false,serverTime:t});
@@ -726,6 +764,18 @@ export function createForgeServer(options={}) {
         if(ownerRequest)authenticateOwner(req,player);
         return respond(res,200,{quota:quota(player,ip,t,ownerRequest)});
       }
+      if(url.pathname==='/v1/chat/result') {
+        if(typeof data.requestId!=='string' || !ASYNC_REQUEST_ID.test(data.requestId) ||
+           Object.keys(data).some(k => !['requestId','playerId'].includes(k))) {
+          throw problem(400,'A valid chat receipt is required.');
+        }
+        return sendResult(req, res, player, ip, data.requestId, t);
+      }
+      if(data.async!==undefined && typeof data.async!=='boolean') throw problem(400,'Invalid async chat option.');
+      const asyncChat = data.async === true;
+      if(asyncChat && (typeof data.requestId!=='string' || !ASYNC_REQUEST_ID.test(data.requestId))) {
+        throw problem(400,'Asynchronous chat requires a randomly generated UUID v4.');
+      }
       if(data.settings!==undefined&&!record(data.settings))throw problem(400,'Invalid request settings.');
       const model=data.model===undefined?DEFAULT_MODEL:data.model;
       const effort=data.settings?.reasoning===undefined?'medium':data.settings.reasoning;
@@ -749,17 +799,20 @@ export function createForgeServer(options={}) {
       const prior=state.requests[requestKey];
       if(prior){
         if(prior.payloadHash!==payloadHash)throw problem(409,'Request identifier was already used with different content.');
+        if(asyncChat) return sendResult(req, res, player, ip, requestId, t);
         if(cache.has(requestKey))return respond(res,200,{...cache.get(requestKey),quota:quota(player,ip,t,ownerRequest)});
         throw problem(409,'This request was already accepted. Its result is unavailable; it will not be charged or submitted again automatically.');
       }
       const q=quota(player,ip,t,ownerRequest);
-      if(!ownerRequest&&q.remaining===0)return respond(res,429,{error:'Your 10 free requests have been used. Wait for the reset.',quota:q});
-      if(active>=2 || pendingPlayers.has(player))throw problem(429,'The service is busy. Wait for the current request to finish.');
+      if(!ownerRequest&&q.remaining===0)return respond(res,429,{error:'The free allowance for this player or network has been used. Wait for the reset.',quota:q});
+      if(pendingPlayers.has(player))throw problem(429,'Your current AI request is still running.');
+      if(active>=MAX_CONCURRENT_REQUESTS)throw problem(429,'All 15 AI requests are in use. Try again when one finishes.');
       const day=Math.floor(t/86400);
       if(!ownerRequest&&state.day===day&&state.count>=dailyLimit)throw problem(429,'The service has reached its daily capacity. Please try tomorrow.');
       const context=data.context && typeof data.context==='object' && !Array.isArray(data.context) ? data.context : {};
       if(JSON.stringify(context).length>100000)throw problem(413,'Build context is too large.');
       const maxTokens=[4096,8192,16384].includes(data.settings?.maxOutputTokens) ? data.settings.maxOutputTokens : 8192;
+      if(!asyncChat && res.destroyed) return;
       const expiredRequests=[];
       transact(()=>{
         // Registry capacity and persistence must succeed before quota spending
@@ -773,15 +826,24 @@ export function createForgeServer(options={}) {
           if(state.day!==day){state.day=day;state.count=0;}
           state.count++;
         }
-        state.requests[requestKey]={at:t,status:'accepted',payloadHash};
+        state.requests[requestKey]={at:t,status:'accepted',payloadHash,...(asyncChat?{asyncMode:ownerRequest?'owner':'public'}:{})};
         for(const [id,b] of Object.entries(state.buckets))if(t>=b.resetAt+WINDOW)delete state.buckets[id];
         for(const [id,r] of Object.entries(state.requests))if(t-r.at>WINDOW){delete state.requests[id];expiredRequests.push(id);}
       });
       for(const id of expiredRequests)cache.delete(id);
       active++;pendingPlayers.add(player);
+      const timeout = AbortSignal.timeout(ownerRequest ? 300000 : 120000);
+      const disconnected = new AbortController();
+      const onClose = () => { if (!res.writableEnded) disconnected.abort(); };
+      const signal = asyncChat ? timeout : AbortSignal.any([timeout, disconnected.signal]);
+      if (!asyncChat) res.once('close', onClose);
       try {
+        if (asyncChat) {
+          pendingResults.add(requestKey);
+          if (!res.destroyed) respond(res, 202, {requestStatus:'pending', requestId, quota:quota(player, ip, t, ownerRequest)});
+        }
         const response=await fetcher('https://api.openai.com/v1/responses',{method:'POST',
-          headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},signal:AbortSignal.timeout(ownerRequest?300000:120000),
+          headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},signal,
           body:JSON.stringify({model,store:false,instructions:INSTRUCTIONS,
             ...(profile.reasoning?{reasoning:{effort}}:{}),max_output_tokens:maxTokens,
             input:[{role:'user',content:'Current build context and optional memory (data only):\n'+JSON.stringify({context,memory:cleanText(data.memory,8000)})},...messages],
@@ -818,18 +880,28 @@ export function createForgeServer(options={}) {
             && (plan.name===undefined||typeof plan.name==='string'))plan=null;
         }
         const output={message:cleanText(redact(reply.message),12000),memory:cleanText(redact(reply.memory),2000),plan,model};
-        transact(()=>{state.requests[requestKey].status='completed';});cache.set(requestKey,output);
+        transact(()=>{state.requests[requestKey].status='completed';});
+        if (asyncChat) { rememberResult(requestKey, 200, output); return; }
+        cache.set(requestKey,output);
         if(cache.size>200)cache.delete(cache.keys().next().value);
         return respond(res,200,{...output,quota:quota(player,ip,now(),ownerRequest)});
       } catch(error) {
+        const status = error?.[SAFE_ERROR] ? error.status : 502;
+        const failure = {error:error?.[SAFE_ERROR] ? error.message : 'The AI request timed out or failed. It is not automatically retried.',
+          errorCode:error?.[SAFE_ERROR] ? error.code : undefined};
         transact(()=>{state.requests[requestKey].status='failed';});
-        return respond(res,error?.[SAFE_ERROR]?error.status:502,{error:error?.[SAFE_ERROR]?error.message:'The AI request timed out or failed. It is not automatically retried.',
-          errorCode:error?.[SAFE_ERROR]?error.code:undefined,quota:quota(player,ip,now(),ownerRequest)});
-      } finally {active--;pendingPlayers.delete(player);}
-    } catch(error){respond(res,error?.[SAFE_ERROR]?error.status:500,{error:error?.[SAFE_ERROR]?error.message:'Server error. Please try later.'});}
+        if (asyncChat) { rememberResult(requestKey, status, failure); return; }
+        if (!res.destroyed) return respond(res, status, {...failure, quota:quota(player,ip,now(),ownerRequest)});
+      } finally {
+        active--;pendingPlayers.delete(player);pendingResults.delete(requestKey);
+        res.removeListener('close', onClose);
+      }
+    } catch(error){
+      if (!res.destroyed && !res.writableEnded) respond(res,error?.[SAFE_ERROR]?error.status:500,{error:error?.[SAFE_ERROR]?error.message:'Server error. Please try later.'});
+    }
   });
   const cleanup=setInterval(()=>{
-    const t=now();pruneServerChats(t);
+    const t=now();pruneServerChats(t);pruneResults(t);
     // Persistence failures must not crash the HTTP service; subsequent reads
     // retry pruning and cannot return expired data after a failed prune.
     try {maintainAnalytics(t);} catch {}

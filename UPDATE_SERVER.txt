@@ -1,21 +1,20 @@
-AI BUILD BY NOTASCRIPTER вЂ” RELAY 0.3.4
+AI BUILD BY NOTASCRIPTER вЂ” RELAY 0.3.5
 
 Copy server.mjs, update-server.sh and this file to a directory on the existing
 VM. Run sudo bash update-server.sh there. Preserve /opt/forgeai/.env and state.
 The updater backs up the installed files, checks syntax, restarts forgeai,
-verifies version 0.3.4 and attempts rollback if the update fails.
+verifies version 0.3.5 and attempts rollback if the update fails.
 
 The existing OpenAI project key stays on the server. The private owner token
 is retained or generated only if missing. Never publish populated credentials.
 
 Public health: https://www.script-yard.com/forgeai/health
 Local health: http://127.0.0.1:3000/health
-Expected: ok:true, relayVersion:"0.3.4", model:"gpt-6.2-sol".
+Expected: ok:true, relayVersion:"0.3.5", model:"gpt-6.2-sol".
 
-This release adds clearer provider failures, GPT-6.2 Sol public inference,
-GPT-6.3 Astra owner catalog support, and separately controlled usage/content
-analytics, structured building guidance and automatic UserId chat history.
-It preserves quotas, receipt guards, history and existing owner access.
+This release supports 15 concurrent AI requests. New clients retrieve a chat
+response by its original receipt if the first connection drops. The existing
+client protocol, saved memory and account allowances remain supported.
 The public client shows the sharing notice and choices before Open. Defaults
 are On, saved Off choices stay Off. No collection starts before Open.
 
