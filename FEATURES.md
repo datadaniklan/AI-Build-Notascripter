@@ -1,4 +1,4 @@
-# Release 0.3.5 capabilities
+# Release 0.3.6 capabilities
 
 ## Interface and workflow
 

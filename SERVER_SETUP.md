@@ -1,4 +1,4 @@
-# AI Build relay 0.3.5
+# AI Build relay 0.3.6
 
 The relay runs with Node.js built-ins on the existing Script Yard VM. No npm dependencies are required. Node 22 or newer is required by the supplied updater. The active public API base is `https://www.script-yard.com/forgeai`; the Node listener stays on loopback behind the HTTPS proxy.
 
@@ -10,14 +10,14 @@ Place `server.mjs`, `update-server.sh`, and `UPDATE_SERVER.txt` together on the 
 sudo bash update-server.sh
 ```
 
-The updater targets `/opt/forgeai` and `forgeai.service`. It checks syntax, backs up the old server/environment/state, installs the file, restarts the service, and verifies version 0.3.5 and owner authentication availability. Failure triggers an attempted rollback. Existing API credentials, owner token, quotas, receipts and accepted-request records are preserved. Never replace the populated `.env` with the public example.
+The updater targets `/opt/forgeai` and `forgeai.service`. It checks syntax, backs up the old server/environment/state, installs the file, restarts the service, and verifies version 0.3.6 and owner authentication availability. Failure triggers an attempted rollback. Existing API credentials, owner token, quotas, receipts and accepted-request records are preserved. Never replace the populated `.env` with the public example.
 
 ```sh
 curl --fail http://127.0.0.1:3000/health
 curl --fail https://www.script-yard.com/forgeai/health
 ```
 
-Health should report `ok:true`, `relayVersion:"0.3.5"`, `model:"gpt-6.2-sol"`, and `adminEnabled:true` when an owner token is configured. Health consumes no model request; it does not prove model billing/access or game construction.
+Health should report `ok:true`, `relayVersion:"0.3.6"`, `model:"gpt-6.2-sol"`, and `adminEnabled:true` when an owner token is configured. Health consumes no model request; it does not prove model billing/access or game construction.
 
 ## Configuration
 
@@ -38,7 +38,7 @@ The existing Angie HTTPS host proxies `/forgeai/` to `127.0.0.1:3000/`, strips t
 
 ## Models
 
-The public default is GPT-6.2 Sol. Authenticated owner model discovery intersects API-account access with the relay's supported Responses/structured-output families. GPT-6.3 Astra and GPT-6.2 Sol are supported with low/medium/high/xhigh/max reasoning; invalid combinations are rejected. Existing model choices are retained by the client. Ordinary inference is bounded to 120 seconds upstream/135 seconds client; owner inference to 300/315 seconds. The proxy must accommodate those limits. No automatic inference retry occurs after an uncertain submission.
+The public default is GPT-6.2 Sol. Authenticated owner model discovery intersects API-account access with the relay's supported Responses/structured-output families. GPT-6.3 Astra and GPT-6.2 Sol are supported with low/medium/high/xhigh/max reasoning; invalid combinations are rejected. Existing model choices are retained by the client. Ordinary inference is bounded to 120 seconds upstream/135 seconds client; owner inference to 300/315 seconds. Selecting the 32,768-token owner limit on an asynchronous request allows 600/615 seconds. The proxy must accommodate those limits. No automatic inference retry occurs after an uncertain submission.
 
 The relay can process 15 players’ AI requests at the same time, with one active request per player. Clients can request asynchronous chat with `async: true`. They use `POST /v1/chat/result` to check the original request and retrieve its result, including after a dropped connection. Existing synchronous clients can still use `/v1/chat`.
 
