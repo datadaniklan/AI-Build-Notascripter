@@ -2,4 +2,9 @@
 .env.*
 forgeai-quota.json
 forgeai-quota.json.tmp
+forgeai-quota.json.memory.json
+forgeai-quota.json.memory.json.tmp
+forgeai-memory.json
+forgeai-memory.json.tmp
+admin-token.txt
 *.log
